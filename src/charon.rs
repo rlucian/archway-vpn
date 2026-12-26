@@ -344,7 +344,7 @@ pub fn conn_message(p: &ConnParams) -> BTreeMap<String, impl Serialize> {
     };
     let child = ChildSection {
         remote_ts: vec![Ipv4Net::ALL],
-        esp_proposals: net::esp_proposals(&p.esp_proposals),
+        esp_proposals: net::esp_proposals(&p.esp_proposals, &p.dh_groups),
         if_id_in: format!("{IF_ID:#x}"),
         if_id_out: format!("{IF_ID:#x}"),
     };

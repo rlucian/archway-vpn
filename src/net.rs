@@ -462,9 +462,14 @@ pub fn ike_proposals(props: &Vec1<Proposal>, groups: &Vec1<DhGroup>) -> Vec<Stri
         .collect()
 }
 
-/// strongSwan ESP proposals: one per Phase 2 proposal.
-pub fn esp_proposals(props: &Vec1<Proposal>) -> Vec<String> {
-    props.iter().map(ToString::to_string).collect()
+/// strongSwan ESP proposals: every Phase 2 proposal with the DH groups (PFS), then every one without. A FortiGate with
+/// PFS on refuses a CHILD_SA rekey that brings no key exchange, and the tunnel then dies when the first CHILD_SA
+/// expires, about an hour in; one with PFS off refuses a rekey that insists on one. The gateway picks. The first
+/// CHILD_SA comes out of IKE_AUTH, where charon leaves the groups out itself.
+pub fn esp_proposals(props: &Vec1<Proposal>, groups: &Vec1<DhGroup>) -> Vec<String> {
+    let mut out = ike_proposals(props, groups);
+    out.extend(props.iter().map(ToString::to_string));
+    out
 }
 
 /// The FortiClient installation UID: 32 hex characters, sent with the SSO login and used as the EAP identity, so it
@@ -1216,7 +1221,16 @@ mod tests {
                 "aes256-sha256-ecp384-modp2048"
             ]
         );
-        assert_eq!(esp_proposals(&p), ["aes128-sha1", "aes256-sha256"]);
+        // PFS first, then without: the gateway picks what its Phase 2 is set to
+        assert_eq!(
+            esp_proposals(&p, &g),
+            [
+                "aes128-sha1-ecp384-modp2048",
+                "aes256-sha256-ecp384-modp2048",
+                "aes128-sha1",
+                "aes256-sha256"
+            ]
+        );
         assert!(DhGroup::try_from(5).is_err());
         assert_eq!(serde_json::to_string(&DhGroup::Ecp521).unwrap(), "21");
     }
