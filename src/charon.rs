@@ -756,6 +756,29 @@ mod tests {
         ] {
             assert!(has(kv(k, v)), "{k} = {v} missing");
         }
+        // VICI list: start (4) with its key, items (5) with a u16 length, end (6)
+        let list = |k: &str, items: &[&str]| {
+            let mut e = vec![4, k.len() as u8];
+            e.extend(k.as_bytes());
+            for i in items {
+                e.push(5);
+                e.extend((i.len() as u16).to_be_bytes());
+                e.extend(i.as_bytes());
+            }
+            e.push(6);
+            e
+        };
+        assert!(
+            has(list("proposals", &["aes128-sha1-ecp384"])),
+            "Phase 1: with the DH group"
+        );
+        assert!(
+            has(list(
+                "esp_proposals",
+                &["aes128-sha1-ecp384", "aes128-sha1"]
+            )),
+            "Phase 2: with PFS first, then without"
+        );
         assert!(
             !s.contains("token-secret") && !s.contains("psk-secret"),
             "secrets only go over load-shared"
