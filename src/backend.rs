@@ -399,6 +399,15 @@ fn bdbg(m: String) {
         out(format!("[d] {m}"));
     }
 }
+/// The tunnel's messages: its warnings (a route or the DNS routing that failed) and cleanup failures always, the
+/// step-by-step detail only when verbose.
+fn tlog(m: String) {
+    if m.starts_with("WARNING") || m.starts_with("cleanup") {
+        blog(m);
+    } else {
+        bdbg(m);
+    }
+}
 
 extern "C" fn on_signal(_: libc::c_int) {
     STOP.store(true, Ordering::SeqCst);
@@ -517,11 +526,11 @@ fn session(r: &BackendRequest, child: &mut std::process::Child) -> Result<(), St
         block_ipv6: r.block_ipv6,
         set_dns: r.set_dns,
     };
-    let mut tun = Tunnel::create(&opts, &bdbg)?;
+    let mut tun = Tunnel::create(&opts, &tlog)?;
     let result = tunnel_session(&mut v, &mut tun, &params, &opts);
     // the SA first: charon then removes the VPN's DNS servers while the interface still exists
     charon::terminate(&mut v);
-    tun.down(&bdbg);
+    tun.down(&tlog);
     if result.is_ok() {
         blog("disconnected".into());
         status(BackendEvent::Disconnected);
@@ -546,7 +555,7 @@ fn tunnel_session(
     if STOP.load(Ordering::SeqCst) {
         return Ok(());
     }
-    tun.configure(&est, opts, &bdbg)?;
+    tun.configure(&est, opts, &tlog)?;
     status(BackendEvent::TunnelUp {
         ifname: opts.ifname.clone(),
         ip: est.vip,

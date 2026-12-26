@@ -76,14 +76,26 @@ impl Tunnel {
                 self.undo.push(Undo::Ipv6Block);
             }
         }
+        let mut installed = Vec::new();
         for r in &routes {
             log(format!("route {r} via {}", o.ifname));
             match netlink::add_route(*r, self.index, Some(est.vip)) {
-                Ok(()) => self.undo.push(Undo::Route(*r)),
+                Ok(()) => {
+                    self.undo.push(Undo::Route(*r));
+                    installed.push(*r);
+                }
+                // full tunnel promises that everything goes through the VPN: a half that can't be routed (another
+                // VPN's 0.0.0.0/1, say) must not end in "Connected" with that traffic going around the tunnel
+                Err(e) if self.full => {
+                    return Err(format!(
+                        "route {r} via {}: {e} (is another VPN connected?)",
+                        o.ifname
+                    ));
+                }
                 Err(e) => log(format!("WARNING: route {r}: {e}")),
             }
         }
-        self.routes = routes;
+        self.routes = installed;
         if o.set_dns && self.full {
             // a DNS failure leaves a working tunnel: warn, don't fail
             if let Err(e) = resolved::route_all_queries(self.index.get()) {
@@ -223,6 +235,45 @@ mod tests {
             netlink::route_to(Ipv4Addr::new(198, 51, 100, 7)).unwrap(),
             (Some(Ipv4Addr::new(192, 0, 2, 1)), ui),
             "still there"
+        );
+    }
+
+    #[test]
+    #[ignore]
+    fn full_tunnel_fails_when_a_half_is_already_routed_elsewhere() {
+        // e.g. another VPN's 0.0.0.0/1: "Connected, all traffic" must not be reported while that half goes around us
+        let up: IfName = "archwayup0".parse().unwrap();
+        netlink::add_dummy_for_tests(&up, Ipv4Addr::new(192, 0, 2, 10), 24).unwrap();
+        let ui = netlink::link_index(&up).unwrap().unwrap();
+        netlink::add_route_via(
+            "0.0.0.0/0".parse().unwrap(),
+            Some(Ipv4Addr::new(192, 0, 2, 1)),
+            ui,
+        )
+        .unwrap();
+        netlink::add_foreign_route_for_tests(
+            "0.0.0.0/1".parse().unwrap(),
+            Ipv4Addr::new(192, 0, 2, 1),
+            ui,
+        )
+        .unwrap();
+
+        let mut t = Tunnel::create(&opts(None), &quiet).unwrap();
+        let e = t
+            .configure(&est(&["0.0.0.0/0"]), &opts(None), &quiet)
+            .unwrap_err();
+        assert!(e.contains("0.0.0.0/1"), "{e}");
+        t.down(&quiet);
+        assert_eq!(
+            netlink::route_to(Ipv4Addr::new(203, 0, 113, 9)).unwrap().1,
+            ui,
+            "back to normal"
+        );
+        assert!(
+            netlink::link_index(&"archwaytest0".parse().unwrap())
+                .unwrap()
+                .is_none(),
+            "interface removed again"
         );
     }
 
