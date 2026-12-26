@@ -144,9 +144,13 @@ pub fn config(keepalive_s: u32, verbose: bool, dns_name: Option<&str>) -> String
     install_routes = no
     install_virtual_ip = no
     keep_alive = {keepalive_s}s
-    retransmit_tries = 3
+    # strongSwan's default: a gateway that answers nothing is given up on after about 165 s. With 3 it was 47 s, and
+    # a short outage on the way ended the session, which can't come back by itself (the SSO token is used up)
+    retransmit_tries = 5
     filelog {{
         stderr {{
+            # without a time, what happened when can only be pieced together from the system journal
+            time_format = %H:%M:%S
             default = {level}
             # fd watcher, SA checkout/checkin, job queue, and the encoder's field-by-field dump of every message
             # (level 1 keeps one summary line per message): noise even when verbose
@@ -679,6 +683,8 @@ mod tests {
             "install_routes = no",
             "install_virtual_ip = no",
             "keep_alive = 20s",
+            "retransmit_tries = 5",
+            "time_format = %H:%M:%S",
             "socket = unix:///run/archway-vpn/charon.vici",
             "eap-mschapv2",
         ] {
